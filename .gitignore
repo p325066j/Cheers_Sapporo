@@ -1,0 +1,16 @@
+node_modules/
+.next/
+dist/
+out/
+coverage/
+playwright-report/
+test-results/
+
+# local env (do not commit)
+.env.local
+
+# OS/editor junk
+.DS_Store
+Thumbs.db
+*.log
+

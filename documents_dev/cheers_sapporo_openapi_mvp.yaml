@@ -1,0 +1,176 @@
+openapi: 3.0.3
+info:
+  title: Cheers Sapporo API (MVP)
+  version: 1.0.0
+servers:
+  - url: https://api.cheers-sapporo.jp
+paths:
+  /auth/register:
+    post:
+      summary: Register with email/password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+      responses:
+        "201":
+          description: Registered
+  /auth/login:
+    post:
+      summary: Login with email/password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200": { description: OK }
+  /auth/oauth/callback/{provider}:
+    get:
+      summary: OAuth callback (google|line)
+      parameters:
+        - in: path
+          name: provider
+          required: true
+          schema: { type: string, enum: [google, line] }
+      responses:
+        "302": { description: Session cookie set }
+  /projects:
+    get:
+      summary: List projects
+      parameters:
+        - in: query
+          name: starter_only
+          schema: { type: boolean }
+        - in: query
+          name: q
+          schema: { type: string }
+      responses:
+        "200":
+          description: Project list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Project"
+    post:
+      summary: Create project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectCreate"
+      responses:
+        "201":
+          description: Created
+  /projects/{id}:
+    get:
+      summary: Get project
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+  /projects/{id}/applications:
+    post:
+      summary: Apply to project
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cover]
+              properties:
+                cover: { type: string, maxLength: 2000 }
+      responses:
+        "201": { description: Applied }
+  /projects/{id}/deliverables:
+    post:
+      summary: Submit deliverable
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message, files]
+              properties:
+                message: { type: string }
+                files:
+                  type: array
+                  items: { type: string, description: "S3 key" }
+      responses:
+        "201": { description: Submitted }
+  /projects/{id}/checkout:
+    post:
+      summary: Create PaymentIntent (Stripe)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Client secret
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  clientSecret: { type: string }
+  /webhooks/stripe:
+    post:
+      summary: Stripe webhook endpoint
+      responses:
+        "200": { description: Signature verified }
+components:
+  schemas:
+    Project:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        description: { type: string }
+        price_base: { type: integer }
+        deadline: { type: string, format: date }
+        is_starter: { type: boolean }
+        status: { type: string, enum: [draft, open, hired, delivered, approved, paid, closed] }
+    ProjectCreate:
+      type: object
+      required: [title, description, price_base, deadline]
+      properties:
+        title: { type: string, minLength: 5 }
+        description: { type: string, minLength: 20 }
+        price_base: { type: integer, minimum: 1000 }
+        deadline: { type: string, format: date }
+        is_starter: { type: boolean }

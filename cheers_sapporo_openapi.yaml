@@ -1,0 +1,496 @@
+openapi: 3.0.3
+info:
+  title: Cheers Sapporo API (MVP)
+  version: "0.1"
+  description: >
+    Webアプリ向けのBFF/API。認証はBearer JWT（HTTP-only Cookie運用可）。
+    Stripe決済、銀行振込（請求書PDF→手動確認）、KYC、通報、レビュー等を含む。
+servers:
+  - url: https://api.cheers-sapporo.local
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    UUID:
+      type: string
+      format: uuid
+    Timestamp:
+      type: string
+      format: date-time
+    User:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/UUID' }
+        email: { type: string, format: email }
+        role: { type: string, enum: [freelancer, client, admin] }
+        verifiedFlags:
+          type: object
+          additionalProperties: true
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+    FreelancerProfile:
+      type: object
+      properties:
+        userId: { $ref: '#/components/schemas/UUID' }
+        displayName: { type: string }
+        catch: { type: string }
+        intro: { type: string }
+        rateExpectation: { type: integer }
+        job: { type: string }
+        contactPref: { type: string }
+        city: { type: string }
+    ClientProfile:
+      type: object
+      properties:
+        userId: { $ref: '#/components/schemas/UUID' }
+        orgName: { type: string }
+        businessDesc: { type: string }
+        addressCity: { type: string }
+        tel: { type: string }
+        emailPublic: { type: string, format: email }
+        sns:
+          type: object
+          additionalProperties: true
+    Project:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/UUID' }
+        clientId: { $ref: '#/components/schemas/UUID' }
+        title: { type: string }
+        description: { type: string }
+        priceBase: { type: integer, description: '税抜・円' }
+        deadline: { type: string, format: date }
+        isStarter: { type: boolean }
+        status:
+          type: string
+          enum: [draft, open, hired, delivered, approved, paid, closed]
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+    Application:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/UUID' }
+        projectId: { $ref: '#/components/schemas/UUID' }
+        freelancerId: { $ref: '#/components/schemas/UUID' }
+        cover: { type: string }
+        status: { type: string, enum: [applied, rejected, accepted] }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+    Message:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/UUID' }
+        projectId: { $ref: '#/components/schemas/UUID' }
+        senderId: { $ref: '#/components/schemas/UUID' }
+        body: { type: string }
+        fileRefs:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              name: { type: string }
+              size: { type: integer }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+    Payment:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/UUID' }
+        projectId: { $ref: '#/components/schemas/UUID' }
+        payerTotal: { type: integer }
+        feeRate: { type: number }
+        feeAmount: { type: integer }
+        payoutAmount: { type: integer }
+        method: { type: string, enum: [stripe, bank] }
+        status: { type: string, enum: [pending, succeeded, failed, manual_confirmed] }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+    Review:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/UUID' }
+        projectId: { $ref: '#/components/schemas/UUID' }
+        fromUserId: { $ref: '#/components/schemas/UUID' }
+        toUserId: { $ref: '#/components/schemas/UUID' }
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: string }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+    Verification:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/UUID' }
+        userId: { $ref: '#/components/schemas/UUID' }
+        type: { type: string, enum: [personal, business] }
+        status: { type: string, enum: [submitted, approved, rejected] }
+        files:
+          type: array
+          items: { type: string }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+    Report:
+      type: object
+      properties:
+        id: { $ref: '#/components/schemas/UUID' }
+        targetType: { type: string, enum: [project, user, message] }
+        targetId: { $ref: '#/components/schemas/UUID' }
+        reason: { type: string }
+        status: { type: string, enum: [open, investigating, resolved] }
+        createdAt: { $ref: '#/components/schemas/Timestamp' }
+
+paths:
+  /auth/register:
+    post:
+      summary: ユーザー登録
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, role]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                role: { type: string, enum: [freelancer, client] }
+      responses:
+        '201':
+          description: 作成
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+  /auth/login:
+    post:
+      summary: ログイン（JWT発行）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200':
+          description: OK
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+              description: HTTP-only CookieにJWTを設定する場合
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string, description: 'Bearer JWT（Cookie運用時は省略可）' }
+  /auth/logout:
+    post:
+      summary: ログアウト
+      responses: { '204': { description: No Content } }
+
+  /profiles/freelancer/me:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: 自分の受注者プロフィール取得
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/FreelancerProfile' } } }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: 自分の受注者プロフィール更新
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FreelancerProfile' }
+      responses: { '200': { description: OK } }
+
+  /profiles/client/me:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: 自分の発注者プロフィール取得
+      responses:
+        '200':
+          description: OK
+          content: { application/json: { schema: { $ref: '#/components/schemas/ClientProfile' } } }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: 自分の発注者プロフィール更新
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClientProfile' }
+      responses: { '200': { description: OK } }
+
+  /projects:
+    get:
+      summary: 案件一覧（検索）
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: starter
+          schema: { type: boolean }
+        - in: query
+          name: minPrice
+          schema: { type: integer }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Project' }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: 案件投稿
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, description, priceBase, deadline]
+              properties:
+                title: { type: string }
+                description: { type: string }
+                priceBase: { type: integer }
+                deadline: { type: string, format: date }
+                isStarter: { type: boolean, default: false }
+      responses:
+        '201':
+          description: 作成
+          content: { application/json: { schema: { $ref: '#/components/schemas/Project' } } }
+
+  /projects/{id}:
+    get:
+      summary: 案件詳細
+      parameters: [ { in: path, name: id, required: true, schema: { $ref: '#/components/schemas/UUID' } } ]
+      responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Project' } } } } }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: 案件更新（発注者）
+      parameters: [ { in: path, name: id, required: true, schema: { $ref: '#/components/schemas/UUID' } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Project' }
+      responses: { '200': { description: OK } }
+
+  /projects/{id}/applications:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: 応募（受注者）
+      parameters: [ { in: path, name: id, required: true, schema: { $ref: '#/components/schemas/UUID' } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cover]
+              properties:
+                cover: { type: string }
+      responses: { '201': { description: 作成, content: { application/json: { schema: { $ref: '#/components/schemas/Application' } } } } }
+
+  /applications/{id}:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: 応募の採用/不採用（発注者）
+      parameters:
+        - { in: path, name: id, required: true, schema: { $ref: '#/components/schemas/UUID' } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [rejected, accepted] }
+      responses: { '200': { description: OK } }
+
+  /projects/{id}/messages:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: 案件チャット取得
+      parameters: [ { in: path, name: id, required: true, schema: { $ref: '#/components/schemas/UUID' } } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Message' }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: 案件チャット投稿
+      parameters: [ { in: path, name: id, required: true, schema: { $ref: '#/components/schemas/UUID' } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string }
+                fileRefs:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      key: { type: string }
+                      name: { type: string }
+                      size: { type: integer }
+      responses: { '201': { description: 作成 } }
+
+  /projects/{id}/deliverables:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: 納品（受注者）
+      parameters: [ { in: path, name: id, required: true, schema: { $ref: '#/components/schemas/UUID' } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message, fileRefs]
+              properties:
+                message: { type: string }
+                fileRefs:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      key: { type: string }
+                      name: { type: string }
+                      size: { type: integer }
+      responses: { '201': { description: 作成 } }
+
+  /projects/{id}/checkout:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: 支払いIntent作成（Stripe）
+      parameters: [ { in: path, name: id, required: true, schema: { $ref: '#/components/schemas/UUID' } } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  clientSecret: { type: string }
+
+  /webhooks/stripe:
+    post:
+      summary: Stripe Webhook（決済成功/失敗）
+      responses: { '200': { description: OK } }
+
+  /projects/{id}/invoice:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: 請求書PDF生成（銀行振込）
+      parameters: [ { in: path, name: id, required: true, schema: { $ref: '#/components/schemas/UUID' } } ]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+
+  /payments/{id}/mark-paid:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: 手動入金確認（管理者）
+      parameters: [ { in: path, name: id, required: true, schema: { $ref: '#/components/schemas/UUID' } } ]
+      responses: { '200': { description: OK } }
+
+  /projects/{id}/reviews:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: レビュー投稿（相互）
+      parameters: [ { in: path, name: id, required: true, schema: { $ref: '#/components/schemas/UUID' } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [toUserId, rating]
+              properties:
+                toUserId: { $ref: '#/components/schemas/UUID' }
+                rating: { type: integer, minimum: 1, maximum: 5 }
+                comment: { type: string }
+      responses: { '201': { description: 作成 } }
+
+  /kyc:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: KYC 提出（画像アップロードのメタ情報）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type: { type: string, enum: [personal, business] }
+                fileKeys:
+                  type: array
+                  items: { type: string }
+      responses: { '201': { description: 作成 } }
+
+  /admin/kyc:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: KYC一覧（管理）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Verification' }
+
+  /reports:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: 通報起票
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetType, targetId, reason]
+              properties:
+                targetType: { type: string, enum: [project, user, message] }
+                targetId: { $ref: '#/components/schemas/UUID' }
+                reason: { type: string }
+      responses: { '201': { description: 作成 } }
+
+  /admin/reports:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: 通報一覧（管理）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Report' }
