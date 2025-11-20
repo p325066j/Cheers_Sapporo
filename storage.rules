@@ -1,0 +1,33 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isSystemRequest() {
+      return isSignedIn()
+        && 'app_role' in request.auth.token
+        && request.auth.token.app_role == 'system';
+    }
+
+    match /kyc/{userId}/{allPaths=**} {
+      allow read: if isOwner(userId) || isSystemRequest();
+      allow write: if isOwner(userId);
+      allow delete: if isSystemRequest();
+    }
+
+    match /public/{allPaths=**} {
+      allow read: if true;
+      allow write: if isSystemRequest();
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

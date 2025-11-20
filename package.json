@@ -1,0 +1,38 @@
+{
+  "name": "cheers-sapporo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.10.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "test:unit": "firebase emulators:exec --only firestore,storage \"vitest run\"",
+    "test:unit:watch": "firebase emulators:exec --only firestore,storage \"vitest watch\"",
+    "test:e2e": "echo \"E2E tests pending Playwright setup\" && exit 0"
+  },
+  "dependencies": {
+    "firebase": "^11.0.1",
+    "firebase-admin": "^12.6.0",
+    "next": "14.2.5",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "server-only": "^0.0.1",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.2",
+    "@types/node": "^20.14.15",
+    "@types/react": "^18.3.5",
+    "@types/react-dom": "^18.3.0",
+    "firebase-tools": "^13.29.1",
+    "eslint": "^8.56.0",
+    "eslint-config-next": "14.2.5",
+    "typescript": "^5.5.4",
+    "vitest": "^1.6.0"
+  }
+}

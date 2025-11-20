@@ -8,9 +8,10 @@ test-results/
 
 # local env (do not commit)
 .env.local
+.tools/
+.secrets/
 
 # OS/editor junk
 .DS_Store
 Thumbs.db
 *.log
-

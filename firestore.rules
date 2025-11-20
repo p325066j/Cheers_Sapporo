@@ -1,0 +1,99 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isSystemRequest() {
+      return isSignedIn()
+        && 'app_role' in request.auth.token
+        && request.auth.token.app_role == 'system';
+    }
+
+    function isUserEditableKycStatus(status) {
+      return status == 'draft' || status == 'submitted';
+    }
+
+    function isKycOwnerFromResource() {
+      return isSignedIn()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    function isKycOwnerFromRequest() {
+      return isSignedIn()
+        && request.resource.data.ownerId == request.auth.uid;
+    }
+
+    function isThreadParticipant(threadId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/threads/$(threadId))
+        && request.auth.uid in get(/databases/$(database)/documents/threads/$(threadId)).data.participants;
+    }
+
+    match /profiles/{userId} {
+      allow read: if resource.data.visibility == 'public' || isOwner(userId) || isSystemRequest();
+      allow create: if isOwner(userId);
+      allow update: if isOwner(userId);
+      allow delete: if false;
+    }
+
+    match /kyc_submissions/{submissionId} {
+      allow read: if isKycOwnerFromResource() || isSystemRequest();
+      allow create: if isKycOwnerFromRequest()
+        && isUserEditableKycStatus(request.resource.data.status);
+      allow update: if isSystemRequest()
+        || (
+          isKycOwnerFromResource()
+            && isUserEditableKycStatus(resource.data.status)
+            && isUserEditableKycStatus(request.resource.data.status)
+            && request.resource.data.ownerId == resource.data.ownerId
+            && request.resource.data.createdAt == resource.data.createdAt
+        );
+      allow delete: if isSystemRequest();
+    }
+
+    match /projects/{projectId} {
+      allow read: if true;
+      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow update: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow delete: if false;
+    }
+
+    match /applications/{applicationId} {
+      allow read: if (isSignedIn() && (resource.data.applicantId == request.auth.uid || resource.data.projectOwnerId == request.auth.uid)) || isSystemRequest();
+      allow create: if isSignedIn() && request.resource.data.applicantId == request.auth.uid;
+      allow update: if isSignedIn() && (resource.data.projectOwnerId == request.auth.uid || resource.data.applicantId == request.auth.uid);
+      allow delete: if false;
+    }
+
+    match /threads/{threadId} {
+      allow read: if isThreadParticipant(threadId) || isSystemRequest();
+      allow create: if isSignedIn()
+        && request.resource.data.participants != null
+        && request.auth.uid in request.resource.data.participants;
+      allow update: if isThreadParticipant(threadId);
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isThreadParticipant(threadId) || isSystemRequest();
+        allow create: if isThreadParticipant(threadId);
+        allow update: if isThreadParticipant(threadId);
+        allow delete: if false;
+      }
+    }
+
+    match /__meta/{document=**} {
+      allow read: if true;
+      allow write: if isSystemRequest();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
